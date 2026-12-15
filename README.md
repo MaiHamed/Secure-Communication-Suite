@@ -42,7 +42,9 @@ Secure-Communication-Suite/
 │   └── interface/
 │       └── cli.py
 ├── tests/
-│   └── test_aes.py
+│   ├── test_aes.py
+│   ├── test_key_manager.py
+│   └── test_authentication.py
 ├── docs/
 │   └── CSE461 Project Specification.pdf
 ├── main.py
@@ -122,6 +124,29 @@ decrypt_file("report.pdf.enc", "report_decrypted.pdf", key)
  
 Encrypted files are stored as: magic header (`AES-EAX-FILE-V1`) + nonce (16 bytes) + tag (16 bytes) + ciphertext. The tag is verified before any decrypted data is written to disk.
  
+## Key Management and Authentication Usage
+
+```python
+from src.crypto.aes_cipher import generate_key
+from src.security.key_manager import save_key, load_key, generate_dh_keys, get_shared_key
+from src.security.authentication import register, login
+
+# Register and log in (users are saved in users.json)
+register("alice", "pass123")   # False if the username is taken
+login("alice", "pass123")      # True or False
+
+# Save a key encrypted with a password, then load it back
+save_key(generate_key(), "alice.key", "pass123")
+key = load_key("alice.key", "pass123")
+
+# Diffie-Hellman: each side sends only its public key, both get the same AES key
+alice_private, alice_public = generate_dh_keys()
+bob_private, bob_public = generate_dh_keys()
+shared_key = get_shared_key(alice_private, bob_public)  # == get_shared_key(bob_private, alice_public)
+```
+
+Passwords are stored only as a PBKDF2-HMAC-SHA256 hash (600,000 rounds) with a random 16-byte salt per user. Key files are stored as: salt (16 bytes) + nonce (16 bytes) + tag (16 bytes) + AES-EAX ciphertext. `load_key` raises `ValueError` if the password is wrong or the file was changed. Diffie-Hellman uses the 2048-bit group from RFC 3526.
+
 ## Security Notes
  
 - Keys are generated with a cryptographically secure random generator.
