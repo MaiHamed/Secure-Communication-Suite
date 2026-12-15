@@ -190,6 +190,34 @@ class TestAES(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 encrypt_file(missing_file, encrypted, key)
 
+    # Error message and output-file behaviour
+
+    def test_decrypt_message_failure_message(self):
+        encrypted = encrypt_message("Secret", generate_key())
+
+        with self.assertRaisesRegex(ValueError, "Decryption failed"):
+            decrypt_message(encrypted, generate_key())
+
+    def test_decrypt_file_failure_message_and_no_output(self):
+        key1 = generate_key()
+        key2 = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original = os.path.join(temp_dir, "original.txt")
+            encrypted = os.path.join(temp_dir, "original.txt.enc")
+            decrypted = os.path.join(temp_dir, "decrypted.txt")
+
+            with open(original, "wb") as f:
+                f.write(b"Secret content")
+
+            encrypt_file(original, encrypted, key1)
+
+            with self.assertRaisesRegex(ValueError, "Decryption failed"):
+                decrypt_file(encrypted, decrypted, key2)
+
+            # Nothing should be written when verification fails.
+            self.assertFalse(os.path.exists(decrypted))
+
 
 if __name__ == "__main__":
     unittest.main()

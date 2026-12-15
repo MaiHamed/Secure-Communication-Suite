@@ -7,6 +7,10 @@ FILE_MAGIC = b"AES-EAX-FILE-V1"
 NONCE_SIZE = 16
 TAG_SIZE = 16
 
+DECRYPTION_FAILED_MESSAGE = (
+    "Decryption failed: wrong key or the data has been tampered with."
+)
+
 
 def _validate_key(key):
     if not isinstance(key, bytes) or len(key) not in (16, 24, 32):
@@ -58,12 +62,13 @@ def decrypt_message(encrypted_data, key):
 
         cipher = AES.new(key, AES.MODE_EAX, nonce=nonce)
 
-        plaintext = cipher.decrypt_and_verify(ciphertext, tag)
-
-        return plaintext
-
     except (KeyError, TypeError) as error:
         raise ValueError("Invalid encrypted data.") from error
+
+    try:
+        return cipher.decrypt_and_verify(ciphertext, tag)
+    except ValueError as error:
+        raise ValueError(DECRYPTION_FAILED_MESSAGE) from error
 
 
 def encrypt_file(input_path, output_path, key):
@@ -137,7 +142,10 @@ def decrypt_file(input_path, output_path, key):
     )
 
     # Verify authenticity before writing decrypted data.
-    plaintext = cipher.decrypt_and_verify(ciphertext, tag)
+    try:
+        plaintext = cipher.decrypt_and_verify(ciphertext, tag)
+    except ValueError as error:
+        raise ValueError(DECRYPTION_FAILED_MESSAGE) from error
 
     with open(output_path, "wb") as file:
         file.write(plaintext)
