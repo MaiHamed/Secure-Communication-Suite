@@ -218,6 +218,55 @@ class TestAES(unittest.TestCase):
             # Nothing should be written when verification fails.
             self.assertFalse(os.path.exists(decrypted))
 
+    def test_wrong_file_header(self):
+        key = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bad_file = os.path.join(temp_dir, "bad.enc")
+            output = os.path.join(temp_dir, "out.txt")
+
+            with open(bad_file, "wb") as f:
+                f.write(b"X" * 100)
+
+            with self.assertRaisesRegex(ValueError, "Invalid encrypted file format"):
+                decrypt_file(bad_file, output, key)
+
+    def test_all_key_sizes(self):
+        for size in (16, 24, 32):
+            key = generate_key(size)
+            encrypted = encrypt_message("hi", key)
+            self.assertEqual(decrypt_message(encrypted, key), b"hi")
+
+    def test_unicode_message(self):
+        key = generate_key()
+        message = "مرحبا، رسالة آمنة 🔒"
+
+        encrypted = encrypt_message(message, key)
+        self.assertEqual(decrypt_message(encrypted, key).decode("utf-8"), message)
+
+    def test_unique_nonces(self):
+        key = generate_key()
+        first = encrypt_message("a", key)
+        second = encrypt_message("a", key)
+
+        self.assertNotEqual(first["nonce"], second["nonce"])
+
+    def test_tampered_tag(self):
+        key = generate_key()
+        encrypted = encrypt_message("secret", key)
+        encrypted["tag"] = bytes([encrypted["tag"][0] ^ 1]) + encrypted["tag"][1:]
+
+        with self.assertRaises(ValueError):
+            decrypt_message(encrypted, key)
+
+    def test_invalid_key_type(self):
+        with self.assertRaises(ValueError):
+            encrypt_message("x", "not bytes")
+
+    def test_invalid_plaintext_type(self):
+        with self.assertRaises(TypeError):
+            encrypt_message(123, generate_key())
+
 
 if __name__ == "__main__":
     unittest.main()

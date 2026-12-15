@@ -72,12 +72,6 @@ def decrypt_message(encrypted_data, key):
 
 
 def encrypt_file(input_path, output_path, key):
-    """
-    Encrypt a file using AES-EAX.
-
-    The encrypted file contains:
-    Magic header + nonce + authentication tag + ciphertext.
-    """
     _validate_key(key)
 
     with open(input_path, "rb") as file:
@@ -105,12 +99,6 @@ def encrypt_file(input_path, output_path, key):
 
 
 def decrypt_file(input_path, output_path, key):
-    """
-    Decrypt an AES-EAX encrypted file.
-
-    The authentication tag is verified before plaintext
-    is written to the output file.
-    """
     _validate_key(key)
 
     with open(input_path, "rb") as file:
