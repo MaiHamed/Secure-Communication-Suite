@@ -1,1 +1,6 @@
 .history/
+test.txt
+test.txt.enc
+test_decrypted.txt
+report.pdf.enc
+report_decrypted.pdf
