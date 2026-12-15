@@ -28,7 +28,9 @@ test_decrypted.txt
 report.pdf
 report.pdf.enc
 report_decrypted.pdf
+recovered_report.pdf
 *.enc
+
 
 # Secrets - never commit keys or credentials
 *.pem
