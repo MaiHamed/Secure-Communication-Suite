@@ -1,13 +1,19 @@
 import unittest
+import tempfile
+import os
 
 from src.crypto.aes_cipher import (
     generate_key,
     encrypt_message,
-    decrypt_message
+    decrypt_message,
+    encrypt_file,
+    decrypt_file
 )
 
 
 class TestAES(unittest.TestCase):
+
+    # Existing text encryption tests
 
     def test_key_generation(self):
         key = generate_key(32)
@@ -47,7 +53,6 @@ class TestAES(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate_key(10)
 
-    
     def test_empty_message(self):
         key = generate_key()
         encrypted = encrypt_message("", key)
@@ -60,7 +65,6 @@ class TestAES(unittest.TestCase):
         invalid_data = {
             "nonce": b"some_nonce",
             "ciphertext": b"some_ciphertext"
-            # Missing authentication tag
         }
 
         with self.assertRaises(ValueError):
@@ -81,6 +85,110 @@ class TestAES(unittest.TestCase):
         with self.assertRaises(ValueError):
             decrypt_message(encrypted, key)
 
+    # New file encryption tests
+
+    def test_file_encryption_and_decryption(self):
+        key = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original = os.path.join(temp_dir, "original.txt")
+            encrypted = os.path.join(temp_dir, "original.txt.enc")
+            decrypted = os.path.join(temp_dir, "decrypted.txt")
+
+            content = b"Secret file content for AES testing."
+
+            with open(original, "wb") as f:
+                f.write(content)
+
+            encrypt_file(original, encrypted, key)
+            decrypt_file(encrypted, decrypted, key)
+
+            with open(decrypted, "rb") as f:
+                result = f.read()
+
+            self.assertEqual(result, content)
+
+    def test_empty_file_encryption(self):
+        key = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original = os.path.join(temp_dir, "empty.txt")
+            encrypted = os.path.join(temp_dir, "empty.txt.enc")
+            decrypted = os.path.join(temp_dir, "decrypted.txt")
+
+            with open(original, "wb") as f:
+                f.write(b"")
+
+            encrypt_file(original, encrypted, key)
+            decrypt_file(encrypted, decrypted, key)
+
+            with open(decrypted, "rb") as f:
+                result = f.read()
+
+            self.assertEqual(result, b"")
+
+    def test_file_wrong_key(self):
+        key1 = generate_key()
+        key2 = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original = os.path.join(temp_dir, "original.txt")
+            encrypted = os.path.join(temp_dir, "original.txt.enc")
+            decrypted = os.path.join(temp_dir, "decrypted.txt")
+
+            with open(original, "wb") as f:
+                f.write(b"Secret content")
+
+            encrypt_file(original, encrypted, key1)
+
+            with self.assertRaises(ValueError):
+                decrypt_file(encrypted, decrypted, key2)
+
+    def test_tampered_encrypted_file(self):
+        key = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            original = os.path.join(temp_dir, "original.txt")
+            encrypted = os.path.join(temp_dir, "original.txt.enc")
+            decrypted = os.path.join(temp_dir, "decrypted.txt")
+
+            with open(original, "wb") as f:
+                f.write(b"Important secret information")
+
+            encrypt_file(original, encrypted, key)
+
+            # Change the last byte of the encrypted file
+            with open(encrypted, "r+b") as f:
+                f.seek(-1, 2)
+                last_byte = f.read(1)
+                f.seek(-1, 2)
+                f.write(bytes([last_byte[0] ^ 1]))
+
+            with self.assertRaises(ValueError):
+                decrypt_file(encrypted, decrypted, key)
+
+    def test_invalid_encrypted_file_format(self):
+        key = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            invalid_file = os.path.join(temp_dir, "invalid.enc")
+            decrypted = os.path.join(temp_dir, "decrypted.txt")
+
+            with open(invalid_file, "wb") as f:
+                f.write(b"This is not a valid encrypted file")
+
+            with self.assertRaises(ValueError):
+                decrypt_file(invalid_file, decrypted, key)
+
+    def test_missing_input_file(self):
+        key = generate_key()
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing_file = os.path.join(temp_dir, "missing.txt")
+            encrypted = os.path.join(temp_dir, "missing.txt.enc")
+
+            with self.assertRaises(FileNotFoundError):
+                encrypt_file(missing_file, encrypted, key)
 
 
 if __name__ == "__main__":
