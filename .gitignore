@@ -39,3 +39,4 @@ recovered_report.pdf
 .env
 keys/
 secrets/
+users.json
