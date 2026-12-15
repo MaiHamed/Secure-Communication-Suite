@@ -1,6 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Editor / local history
 .history/
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+__MACOSX/
+Thumbs.db
+
+# Test and demo artifacts
 test.txt
 test.txt.enc
 test_decrypted.txt
+report.pdf
 report.pdf.enc
 report_decrypted.pdf
+*.enc
+
+# Secrets - never commit keys or credentials
+*.pem
+*.key
+*.env
+.env
+keys/
+secrets/
