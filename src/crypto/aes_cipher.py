@@ -1,15 +1,8 @@
-
 from Crypto.Cipher import AES
 from Crypto.Random import get_random_bytes
 
 
 def generate_key(key_size=32):
-    """
-    Generate a secure AES key.
-
-    key_size: 16, 24, or 32 bytes.
-    Returns: Random AES key in bytes.
-    """
     if key_size not in (16, 24, 32):
         raise ValueError("AES key size must be 16, 24, or 32 bytes.")
 
@@ -17,16 +10,6 @@ def generate_key(key_size=32):
 
 
 def encrypt_message(plaintext, key):
-    """
-    Encrypt a message using AES-EAX.
-
-    Args:
-        plaintext: Message as a string or bytes.
-        key: AES key (16, 24, or 32 bytes).
-
-    Returns:
-        A dictionary containing nonce, ciphertext, and tag.
-    """
     if not isinstance(key, bytes) or len(key) not in (16, 24, 32):
         raise ValueError("Invalid AES key.")
 
@@ -49,19 +32,6 @@ def encrypt_message(plaintext, key):
 
 
 def decrypt_message(encrypted_data, key):
-    """
-    Decrypt and authenticate an AES-EAX encrypted message.
-
-    Args:
-        encrypted_data: Dictionary returned by encrypt_message().
-        key: Original AES key.
-
-    Returns:
-        Decrypted plaintext as bytes.
-
-    Raises:
-        ValueError if authentication fails or data is invalid.
-    """
     if not isinstance(key, bytes) or len(key) not in (16, 24, 32):
         raise ValueError("Invalid AES key.")
 

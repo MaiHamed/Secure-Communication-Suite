@@ -48,6 +48,41 @@ class TestAES(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate_key(10)
 
+    
+    def test_empty_message(self):
+        key = generate_key()
+        encrypted = encrypt_message("", key)
+        decrypted = decrypt_message(encrypted, key)
+
+        self.assertEqual(decrypted, b"")
+
+    def test_missing_encrypted_data_field(self):
+        key = generate_key()
+        invalid_data = {
+            "nonce": b"some_nonce",
+            "ciphertext": b"some_ciphertext"
+            # Missing authentication tag
+        }
+
+        with self.assertRaises(ValueError):
+            decrypt_message(invalid_data, key)
+
+    def test_invalid_encrypted_data_type(self):
+        key = generate_key()
+
+        with self.assertRaises(ValueError):
+            decrypt_message("not a dictionary", key)
+
+    def test_invalid_nonce_type(self):
+        key = generate_key()
+        encrypted = encrypt_message("Secret message", key)
+
+        encrypted["nonce"] = "invalid nonce"
+
+        with self.assertRaises(ValueError):
+            decrypt_message(encrypted, key)
+
+
 
 if __name__ == "__main__":
     unittest.main()
