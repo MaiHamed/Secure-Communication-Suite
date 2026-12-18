@@ -102,7 +102,9 @@ Start the TLS relay in one terminal:
 python3 main.py server --cert server.crt --key server.key
 ```
 
-In two more terminals, run `python3 main.py client --ca server.crt`. Create a distinct account in each client, then use `/send USER message`, `/inbox`, `/users`, and `/quit`. For another machine, bind the server to a reachable interface with `--host 0.0.0.0`; connect with `--host SERVER_NAME` and trust the certificate or CA using `--ca`. The certificate must be valid for that server name. The relay uses TLS 1.2 or newer, verifies client certificates, authenticates relay accounts with RSA challenge signatures, and stores public keys on the server. Message bodies are also encrypted end to end with AES-EAX and RSA-wrapped keys, and verified with RSA-PSS signatures. Queued messages are held in memory and are lost when the relay stops. This is a course demonstration, not a production service.
+In two more terminals, run `python3 main.py client --ca server.crt`. Create a distinct account in each client, then use `/send USER message`, `/inbox`, `/users`, and `/quit`. For another machine, bind the server to a reachable interface with `--host 0.0.0.0`; connect with `--host SERVER_NAME` and trust the certificate or CA using `--ca`. The certificate must be valid for that server name. The relay uses TLS 1.2 or newer; clients verify the server certificate, and relay accounts authenticate with RSA challenge signatures. Message bodies are also encrypted end to end with AES-EAX and RSA-wrapped keys, and verified with RSA-PSS signatures. Queued messages are held in memory and are lost when the relay stops. This is a course demonstration, not a production service.
+
+The main project report, which covers all four phases, is [`docs/PROJECT_REPORT.md`](docs/PROJECT_REPORT.md), also available as Word and PDF in `docs/`. Project planning and design documents are in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md), [`docs/SRS.md`](docs/SRS.md), and [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md). Test coverage and results are in [`docs/TESTING.md`](docs/TESTING.md).
  
 ## Running Tests
  
