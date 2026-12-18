@@ -104,7 +104,7 @@ def _write_mailbox(username, messages, folder="inbox"):
     temporary.replace(path)
 
 
-def send_message(sender, private_key, recipient, plaintext):
+def create_envelope(sender, private_key, recipient, plaintext):
     plaintext = plaintext.strip()
     if not plaintext:
         raise ValueError("Write a message before sending.")
@@ -128,6 +128,11 @@ def send_message(sender, private_key, recipient, plaintext):
         "tag": _encode(encrypted["tag"]),
         "signature": _encode(sign_message(plaintext, private_key)),
     }
+    return envelope
+
+
+def send_message(sender, private_key, recipient, plaintext):
+    envelope = create_envelope(sender, private_key, recipient, plaintext)
     inbox = _read_mailbox(recipient)
     inbox.append(envelope)
     _write_mailbox(recipient, inbox)
@@ -137,23 +142,27 @@ def send_message(sender, private_key, recipient, plaintext):
     return envelope
 
 
+def decrypt_envelope(username, private_key, envelope):
+    aes_key = unwrap_key(_decode(envelope["wrapped_key"]), private_key)
+    plaintext = decrypt_message({
+        "nonce": _decode(envelope["nonce"]),
+        "ciphertext": _decode(envelope["ciphertext"]),
+        "tag": _decode(envelope["tag"]),
+    }, aes_key).decode("utf-8")
+    sender_path = _path_for("identities", envelope["sender"], ".public.pem")
+    valid = sender_path.is_file() and verify_signature(
+        plaintext,
+        _decode(envelope["signature"]),
+        import_public_key(sender_path.read_bytes()),
+    )
+    return {**envelope, "body": plaintext, "verified": valid}
+
+
 def get_inbox(username, private_key):
     messages = []
     for envelope in _read_mailbox(username):
         try:
-            aes_key = unwrap_key(_decode(envelope["wrapped_key"]), private_key)
-            plaintext = decrypt_message({
-                "nonce": _decode(envelope["nonce"]),
-                "ciphertext": _decode(envelope["ciphertext"]),
-                "tag": _decode(envelope["tag"]),
-            }, aes_key).decode("utf-8")
-            sender_path = _path_for("identities", envelope["sender"], ".public.pem")
-            valid = sender_path.is_file() and verify_signature(
-                plaintext,
-                _decode(envelope["signature"]),
-                import_public_key(sender_path.read_bytes()),
-            )
-            messages.append({**envelope, "body": plaintext, "verified": valid})
+            messages.append(decrypt_envelope(username, private_key, envelope))
         except (KeyError, ValueError, UnicodeDecodeError, OSError):
             messages.append({**envelope, "body": "Unable to decrypt or authenticate this message.", "verified": False})
     return messages

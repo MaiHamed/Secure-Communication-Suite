@@ -81,6 +81,22 @@ python3 main.py
 ```
 
 This opens the desktop sign-in screen. Create an account, then sign in. To exchange messages in this local demo, create a separate account for each user on the same device. Messages are encrypted for the recipient and signed by the sender. User credentials are stored in `users.json`; encrypted private keys, public keys and message files are stored in the ignored `app_data/` directory. This is a local demonstration and does not send messages across devices or provide a network server.
+
+### Terminal client and relay
+
+The terminal demo uses the same local accounts and cryptography without importing PySide6. First install PyCryptodome if it is not installed yet:
+
+```bash
+python3 -m pip install pycryptodome
+```
+
+Start the relay in one terminal:
+
+```bash
+python3 main.py server
+```
+
+Open two more terminals in the project folder and run `python3 main.py client` in each. Create a different account in each client, then use `/send USER message`, `/inbox`, `/users`, and `/quit`. The relay listens only on `127.0.0.1`; messages are encrypted end to end and held in memory until the recipient checks their inbox. This is for same-machine testing, not a network service.
  
 ## Running Tests
  
@@ -164,4 +180,3 @@ Developed by a team of students as part of the CSE461 Cryptography and Security 
 - **Course:** CSE461 – Cryptography and Security
 - **University:** Ain Shams University
 - **Project:** Secure Communication Suite: A Cryptography Application in Python
- 
