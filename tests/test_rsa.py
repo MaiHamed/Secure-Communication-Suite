@@ -1,57 +1,47 @@
+import unittest
 
+from src.crypto.aes_cipher import generate_key
 from src.crypto.rsa_crypto import (
-    generate_keys,
-    export_public_key,
     export_private_key,
-    import_public_key,
+    export_public_key,
+    generate_keys,
     import_private_key,
-    wrap_key,
-    unwrap_key,
+    import_public_key,
     sign_message,
-    verify_signature
+    unwrap_key,
+    verify_signature,
+    wrap_key,
 )
 
 
-print("===== RSA MODULE TESTS =====")
+class TestRSA(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.private_key, cls.public_key = generate_keys()
 
-# 1. Generate RSA keys
-alice_private, alice_public = generate_keys()
-print("\n1. RSA key generation: SUCCESS")
+    def test_public_and_private_key_export_import(self):
+        public_key = import_public_key(export_public_key(self.public_key))
+        private_key = import_private_key(export_private_key(self.private_key))
 
-# 2. Export and import keys
-public_data = export_public_key(alice_public)
-private_data = export_private_key(alice_private)
+        self.assertEqual(public_key.n, self.public_key.n)
+        self.assertEqual(private_key.n, self.private_key.n)
 
-imported_public = import_public_key(public_data)
-imported_private = import_private_key(private_data)
+    def test_wrap_and_unwrap_aes_key(self):
+        key = generate_key()
 
-print("2. Key export/import: SUCCESS")
+        self.assertEqual(unwrap_key(wrap_key(key, self.public_key), self.private_key), key)
 
-# 3. Encrypt and decrypt an AES key
-aes_key = b"ThisIsA32ByteAESKeyForTesting123"
+    def test_signature_verifies_for_original_message(self):
+        message = "Secure message"
+        signature = sign_message(message, self.private_key)
 
-encrypted_key = wrap_key(aes_key, imported_public)
-decrypted_key = unwrap_key(encrypted_key, imported_private)
+        self.assertTrue(verify_signature(message, signature, self.public_key))
 
-print("3. RSA key wrapping:", "SUCCESS" if decrypted_key == aes_key else "FAILED")
+    def test_signature_fails_for_modified_message(self):
+        signature = sign_message("Original", self.private_key)
 
-# 4. Sign a message
-message = "Hello! This is a test message."
+        self.assertFalse(verify_signature("Modified", signature, self.public_key))
 
-signature = sign_message(message, alice_private)
 
-print("4. Digital signature generation: SUCCESS")
-
-# 5. Verify the signature
-valid = verify_signature(message, signature, alice_public)
-
-print("5. Signature verification:", "SUCCESS" if valid else "FAILED")
-
-# 6. Test modified message
-modified_message = "This message has been modified."
-
-invalid = verify_signature(modified_message, signature, alice_public)
-
-print("6. Modified message detection:", "SUCCESS" if not invalid else "FAILED")
-
-print("\n===== RSA TESTS COMPLETED =====")
+if __name__ == "__main__":
+    unittest.main()

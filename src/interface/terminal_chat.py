@@ -1,97 +1,171 @@
+import argparse
+import base64
 import getpass
 import json
+import secrets
 import socket
 import socketserver
+import ssl
+import threading
+from pathlib import Path
 
+from src.crypto.rsa_crypto import (
+    export_public_key,
+    import_public_key,
+    sign_message,
+    verify_signature,
+)
 from src.services.message_service import (
     DATA_DIR,
+    USERNAME_PATTERN,
     authenticate,
     create_account,
     create_envelope,
     decrypt_envelope,
 )
+from src.services.secure_transport import create_client_context, create_server_context
 
 
-HOST = "127.0.0.1"
-PORT = 8765
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+IDENTITIES_FILE = DATA_DIR / "relay_identities.json"
+
+
+def _b64(value):
+    return base64.b64encode(value).decode("ascii")
+
+
+def _unb64(value):
+    return base64.b64decode(value, validate=True)
 
 
 class RelayState:
-    def __init__(self):
+    """Server-side public identities and queued encrypted envelopes."""
+
+    def __init__(self, identities_file=IDENTITIES_FILE):
+        self.identities_file = Path(identities_file)
+        self.lock = threading.RLock()
         self.online = set()
         self.mailboxes = {}
+        self.identities = {}
+        if self.identities_file.is_file():
+            self.identities = json.loads(self.identities_file.read_text(encoding="utf-8"))
+
+    def save_identities(self):
+        self.identities_file.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.identities_file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self.identities, indent=2), encoding="utf-8")
+        temporary.replace(self.identities_file)
 
 
 class RelayHandler(socketserver.StreamRequestHandler):
     def handle(self):
         username = None
+        challenge = None
         while True:
             line = self.rfile.readline()
             if not line:
                 break
             try:
                 request = json.loads(line)
-                response = self.process(request, username)
-                if request.get("op") == "join" and response.get("ok"):
-                    username = request["username"]
-                if request.get("op") == "quit":
-                    username = None
-                self.wfile.write((json.dumps(response) + "\n").encode("utf-8"))
-                self.wfile.flush()
+                response, username, challenge = self.process(request, username, challenge)
             except (ValueError, KeyError, TypeError) as error:
-                self.wfile.write((json.dumps({"ok": False, "error": str(error)}) + "\n").encode("utf-8"))
-                self.wfile.flush()
+                response = {"ok": False, "error": str(error)}
+            self.wfile.write((json.dumps(response) + "\n").encode("utf-8"))
+            self.wfile.flush()
         if username:
-            self.server.state.online.discard(username)
+            with self.server.state.lock:
+                self.server.state.online.discard(username)
 
-    def process(self, request, username):
+    def process(self, request, username, challenge):
         op = request.get("op")
         state = self.server.state
-        if op == "join":
-            candidate = request.get("username", "")
-            key_file = DATA_DIR / "identities" / f"{candidate}.public.pem"
-            if not key_file.is_file():
-                return {"ok": False, "error": "No local account exists for that user."}
-            state.online.add(candidate)
-            state.mailboxes.setdefault(candidate, [])
-            return {"ok": True, "users": sorted(state.online)}
-        if username is None:
-            return {"ok": False, "error": "Sign in to the client first."}
-        if op == "users":
-            return {"ok": True, "users": sorted(state.online)}
-        if op == "poll":
-            messages = state.mailboxes.setdefault(username, [])
-            state.mailboxes[username] = []
-            return {"ok": True, "messages": messages}
-        if op == "send":
-            envelope = request.get("envelope", {})
-            if envelope.get("sender") != username:
-                return {"ok": False, "error": "Sender does not match this client session."}
-            recipient = envelope.get("recipient", "")
-            if not (DATA_DIR / "identities" / f"{recipient}.public.pem").is_file():
-                return {"ok": False, "error": "Recipient has no registered account on this device."}
-            state.mailboxes.setdefault(recipient, []).append(envelope)
-            return {"ok": True, "online": recipient in state.online}
-        if op == "quit":
-            state.online.discard(username)
-            return {"ok": True}
-        return {"ok": False, "error": "Unknown client request."}
+        with state.lock:
+            if op == "challenge":
+                candidate = request.get("username", "")
+                if not USERNAME_PATTERN.fullmatch(candidate):
+                    return {"ok": False, "error": "Invalid username."}, username, None
+                challenge = secrets.token_bytes(32)
+                return {
+                    "ok": True,
+                    "challenge": _b64(challenge),
+                    "registered": candidate in state.identities,
+                }, username, challenge
+
+            if op in {"register", "login"}:
+                candidate = request.get("username", "")
+                if challenge is None or not USERNAME_PATTERN.fullmatch(candidate):
+                    return {"ok": False, "error": "Request a fresh login challenge first."}, username, None
+                if op == "register":
+                    if candidate in state.identities:
+                        return {"ok": False, "error": "That identity is already registered on this relay."}, username, None
+                    public_pem = _unb64(request["public_key"])
+                    public_key = import_public_key(public_pem)
+                    if not verify_signature(challenge, _unb64(request["proof"]), public_key):
+                        return {"ok": False, "error": "Identity proof failed."}, username, None
+                    state.identities[candidate] = _b64(public_pem)
+                    state.save_identities()
+                else:
+                    if candidate not in state.identities:
+                        return {"ok": False, "error": "No relay identity exists for this user."}, username, None
+                    public_key = import_public_key(_unb64(state.identities[candidate]))
+                    if not verify_signature(challenge, _unb64(request["proof"]), public_key):
+                        return {"ok": False, "error": "Identity proof failed; this private key does not match the relay account."}, username, None
+                state.online.add(candidate)
+                state.mailboxes.setdefault(candidate, [])
+                return {"ok": True, "users": sorted(state.identities)}, candidate, None
+
+            if username is None:
+                return {"ok": False, "error": "Authenticate to the relay first."}, username, challenge
+            if op == "users":
+                return {"ok": True, "users": sorted(state.identities)}, username, challenge
+            if op == "key":
+                recipient = request.get("username", "")
+                public_key = state.identities.get(recipient)
+                if public_key is None:
+                    return {"ok": False, "error": "Recipient is not registered on this relay."}, username, challenge
+                return {"ok": True, "public_key": public_key}, username, challenge
+            if op == "poll":
+                messages = state.mailboxes.setdefault(username, [])
+                state.mailboxes[username] = []
+                return {"ok": True, "messages": messages}, username, challenge
+            if op == "send":
+                envelope = request.get("envelope", {})
+                if envelope.get("sender") != username:
+                    return {"ok": False, "error": "Sender does not match this authenticated client."}, username, challenge
+                recipient = envelope.get("recipient", "")
+                if recipient not in state.identities:
+                    return {"ok": False, "error": "Recipient is not registered on this relay."}, username, challenge
+                state.mailboxes.setdefault(recipient, []).append(envelope)
+                return {"ok": True, "online": recipient in state.online}, username, challenge
+            if op == "quit":
+                state.online.discard(username)
+                return {"ok": True}, None, challenge
+        return {"ok": False, "error": "Unknown client request."}, username, challenge
 
 
-class RelayServer(socketserver.ThreadingTCPServer):
+class SecureRelayServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, address):
+    def __init__(self, address, certfile, keyfile, state=None):
         super().__init__(address, RelayHandler)
-        self.state = RelayState()
+        self.state = state or RelayState()
+        self.tls_context = create_server_context(certfile, keyfile)
+
+    def get_request(self):
+        connection, address = super().get_request()
+        secure_connection = self.tls_context.wrap_socket(
+            connection, server_side=True, do_handshake_on_connect=False
+        )
+        return secure_connection, address
 
 
-def run_server():
-    with RelayServer((HOST, PORT)) as server:
-        print(f"Local message relay listening on {HOST}:{PORT}")
-        print("Messages are queued in memory until the recipient checks their inbox.")
-        print("Press Ctrl+C to stop the server.")
+def run_server(host, port, certfile, keyfile):
+    with SecureRelayServer((host, port), certfile, keyfile) as server:
+        print(f"TLS message relay listening on {host}:{port}")
+        print("The relay holds encrypted messages in memory until recipients check their inboxes.")
+        print("Press Ctrl+C to stop the relay.")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -99,29 +173,46 @@ def run_server():
 
 
 class TerminalClient:
-    def __init__(self, username, private_key):
+    def __init__(self, username, private_key, host, port, ca_file):
         self.username = username
         self.private_key = private_key
-        self.connection = socket.create_connection((HOST, PORT), timeout=10)
+        context = create_client_context(ca_file)
+        raw_connection = socket.create_connection((host, port), timeout=10)
+        self.connection = context.wrap_socket(raw_connection, server_hostname=host)
         self.reader = self.connection.makefile("r", encoding="utf-8")
         self.writer = self.connection.makefile("w", encoding="utf-8")
-        response = self.request({"op": "join", "username": username})
-        if not response.get("ok"):
-            raise RuntimeError(response.get("error", "Could not join relay."))
-        print(f"Connected to local relay as {username}.")
+
+        challenge = self.request({"op": "challenge", "username": username})
+        proof_bytes = _unb64(challenge["challenge"])
+        if challenge["registered"]:
+            operation = "login"
+            payload = {"op": operation, "username": username}
+        else:
+            operation = "register"
+            payload = {
+                "op": operation,
+                "username": username,
+                "public_key": _b64(export_public_key(private_key.public_key())),
+            }
+        payload["proof"] = _b64(sign_message(proof_bytes, private_key))
+        response = self.request(payload)
+        print(f"Connected to TLS relay as {username}.")
         self.show_users(response.get("users", []))
 
     def request(self, payload):
         self.writer.write(json.dumps(payload) + "\n")
         self.writer.flush()
-        response = json.loads(self.reader.readline())
+        line = self.reader.readline()
+        if not line:
+            raise ConnectionError("Relay closed the connection.")
+        response = json.loads(line)
         if not response.get("ok"):
             raise RuntimeError(response.get("error", "Relay request failed."))
         return response
 
     @staticmethod
     def show_users(users):
-        print("Online:", ", ".join(users) if users else "nobody")
+        print("Relay accounts:", ", ".join(users) if users else "none")
 
     def check_inbox(self):
         messages = self.request({"op": "poll"}).get("messages", [])
@@ -130,14 +221,21 @@ class TerminalClient:
             return
         for envelope in messages:
             try:
-                message = decrypt_envelope(self.username, self.private_key, envelope)
+                key_data = _unb64(self.request({"op": "key", "username": envelope["sender"]})["public_key"])
+                message = decrypt_envelope(
+                    self.username, self.private_key, envelope, import_public_key(key_data)
+                )
                 status = "signature verified" if message["verified"] else "signature INVALID"
                 print(f"\nFrom {message['sender']} ({status})\n{message['body']}\n")
-            except (KeyError, ValueError, OSError) as error:
+            except (KeyError, ValueError, OSError, RuntimeError) as error:
                 print(f"Could not decrypt a message: {error}")
 
     def send(self, recipient, text):
-        envelope = create_envelope(self.username, self.private_key, recipient, text)
+        key_data = _unb64(self.request({"op": "key", "username": recipient})["public_key"])
+        recipient_key = import_public_key(key_data)
+        envelope = create_envelope(
+            self.username, self.private_key, recipient, text, recipient_key
+        )
         response = self.request({"op": "send", "envelope": envelope})
         state = "online" if response.get("online") else "offline; queued on the relay"
         print(f"Encrypted message sent to {recipient} ({state}).")
@@ -145,27 +243,29 @@ class TerminalClient:
     def close(self):
         try:
             self.request({"op": "quit"})
+        except (OSError, RuntimeError, ValueError):
+            pass
         finally:
             self.reader.close()
             self.writer.close()
             self.connection.close()
 
 
-def run_client():
-    print("Secure Communication Suite — terminal client")
+def run_client(host, port, ca_file):
+    print("Secure Communication Suite — TLS terminal client")
     mode = input("[L]og in or [C]reate account? ").strip().lower()
     username = input("Username: ").strip()
     password = getpass.getpass("Password: ")
     try:
         if mode == "c":
             create_account(username, password)
-            print("Account created.")
+            print("Local account created.")
         elif mode != "l":
             print("Choose L or C.")
             return
         identity = authenticate(username, password)
-        client = TerminalClient(*identity)
-    except (ValueError, OSError, RuntimeError, socket.error) as error:
+        client = TerminalClient(*identity, host, port, ca_file)
+    except (ValueError, OSError, RuntimeError, ssl.SSLError, socket.error) as error:
         print(f"Could not start client: {error}")
         return
 
@@ -198,9 +298,19 @@ def run_client():
 
 
 def main(argv=None):
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Terminal client and local relay for Secure Communication Suite")
-    parser.add_argument("mode", choices=("server", "client"), help="start the local relay or a terminal client")
+    parser = argparse.ArgumentParser(description="TLS terminal client and relay")
+    commands = parser.add_subparsers(dest="mode", required=True)
+    server_parser = commands.add_parser("server", help="start the TLS relay")
+    server_parser.add_argument("--host", default=DEFAULT_HOST)
+    server_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    server_parser.add_argument("--cert", required=True, help="server certificate PEM")
+    server_parser.add_argument("--key", required=True, help="server private key PEM")
+    client_parser = commands.add_parser("client", help="connect a terminal client")
+    client_parser.add_argument("--host", default=DEFAULT_HOST)
+    client_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    client_parser.add_argument("--ca", required=True, help="trusted server certificate or CA PEM")
     args = parser.parse_args(argv)
-    run_server() if args.mode == "server" else run_client()
+    if args.mode == "server":
+        run_server(args.host, args.port, args.cert, args.key)
+    else:
+        run_client(args.host, args.port, args.ca)

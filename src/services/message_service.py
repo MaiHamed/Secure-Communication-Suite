@@ -104,16 +104,20 @@ def _write_mailbox(username, messages, folder="inbox"):
     temporary.replace(path)
 
 
-def create_envelope(sender, private_key, recipient, plaintext):
+def create_envelope(sender, private_key, recipient, plaintext, recipient_public_key=None):
     plaintext = plaintext.strip()
     if not plaintext:
         raise ValueError("Write a message before sending.")
     if recipient == sender:
         raise ValueError("Choose another user as the recipient.")
-    recipient_path = _path_for("identities", recipient, ".public.pem")
     sender_path = _path_for("identities", sender, ".public.pem")
-    if not recipient_path.is_file() or not sender_path.is_file():
-        raise ValueError("A user's public key is missing.")
+    if recipient_public_key is None:
+        recipient_path = _path_for("identities", recipient, ".public.pem")
+        if not recipient_path.is_file():
+            raise ValueError("Recipient's public key is missing.")
+        recipient_public_key = import_public_key(recipient_path.read_bytes())
+    if not sender_path.is_file():
+        raise ValueError("Sender's public key is missing.")
 
     aes_key = generate_key()
     encrypted = encrypt_message(plaintext, aes_key)
@@ -122,7 +126,7 @@ def create_envelope(sender, private_key, recipient, plaintext):
         "sender": sender,
         "recipient": recipient,
         "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "wrapped_key": _encode(wrap_key(aes_key, import_public_key(recipient_path.read_bytes()))),
+        "wrapped_key": _encode(wrap_key(aes_key, recipient_public_key)),
         "nonce": _encode(encrypted["nonce"]),
         "ciphertext": _encode(encrypted["ciphertext"]),
         "tag": _encode(encrypted["tag"]),
@@ -142,18 +146,22 @@ def send_message(sender, private_key, recipient, plaintext):
     return envelope
 
 
-def decrypt_envelope(username, private_key, envelope):
+def decrypt_envelope(username, private_key, envelope, sender_public_key=None):
     aes_key = unwrap_key(_decode(envelope["wrapped_key"]), private_key)
     plaintext = decrypt_message({
         "nonce": _decode(envelope["nonce"]),
         "ciphertext": _decode(envelope["ciphertext"]),
         "tag": _decode(envelope["tag"]),
     }, aes_key).decode("utf-8")
-    sender_path = _path_for("identities", envelope["sender"], ".public.pem")
-    valid = sender_path.is_file() and verify_signature(
+    if sender_public_key is None:
+        sender_path = _path_for("identities", envelope["sender"], ".public.pem")
+        if not sender_path.is_file():
+            raise ValueError("Sender's public key is missing.")
+        sender_public_key = import_public_key(sender_path.read_bytes())
+    valid = verify_signature(
         plaintext,
         _decode(envelope["signature"]),
-        import_public_key(sender_path.read_bytes()),
+        sender_public_key,
     )
     return {**envelope, "body": plaintext, "verified": valid}
 

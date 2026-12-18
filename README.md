@@ -80,23 +80,29 @@ python3 -m pip install -r requirements.txt
 python3 main.py
 ```
 
-This opens the desktop sign-in screen. Create an account, then sign in. To exchange messages in this local demo, create a separate account for each user on the same device. Messages are encrypted for the recipient and signed by the sender. User credentials are stored in `users.json`; encrypted private keys, public keys and message files are stored in the ignored `app_data/` directory. This is a local demonstration and does not send messages across devices or provide a network server.
+This opens the desktop sign-in screen. Create an account, then sign in. The GUI mailbox demo stores messages locally; use the TLS terminal relay below to exchange messages across client machines. Messages are encrypted for the recipient and signed by the sender. User credentials are stored in `users.json`; encrypted private keys, public keys and relay identity data are stored in the ignored `app_data/` directory.
 
-### Terminal client and relay
+### TLS terminal client and relay
 
-The terminal demo uses the same local accounts and cryptography without importing PySide6. First install PyCryptodome if it is not installed yet:
+The terminal demo uses the same local cryptography without importing PySide6. Install PyCryptodome if it is not installed:
 
 ```bash
 python3 -m pip install pycryptodome
 ```
 
-Start the relay in one terminal:
+For local testing, make a self-signed certificate with a localhost IP subject name:
 
 ```bash
-python3 main.py server
+openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.crt -days 365 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 ```
 
-Open two more terminals in the project folder and run `python3 main.py client` in each. Create a different account in each client, then use `/send USER message`, `/inbox`, `/users`, and `/quit`. The relay listens only on `127.0.0.1`; messages are encrypted end to end and held in memory until the recipient checks their inbox. This is for same-machine testing, not a network service.
+Start the TLS relay in one terminal:
+
+```bash
+python3 main.py server --cert server.crt --key server.key
+```
+
+In two more terminals, run `python3 main.py client --ca server.crt`. Create a distinct account in each client, then use `/send USER message`, `/inbox`, `/users`, and `/quit`. For another machine, bind the server to a reachable interface with `--host 0.0.0.0`; connect with `--host SERVER_NAME` and trust the certificate or CA using `--ca`. The certificate must be valid for that server name. The relay uses TLS 1.2 or newer, verifies client certificates, authenticates relay accounts with RSA challenge signatures, and stores public keys on the server. Message bodies are also encrypted end to end with AES-EAX and RSA-wrapped keys, and verified with RSA-PSS signatures. Queued messages are held in memory and are lost when the relay stops. This is a course demonstration, not a production service.
  
 ## Running Tests
  
