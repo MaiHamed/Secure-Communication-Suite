@@ -1,4 +1,2 @@
 pycryptodome>=3.19.0
 PySide6
-Flask
-requests

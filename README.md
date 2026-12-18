@@ -76,11 +76,11 @@ python3 -m pip install -r requirements.txt
  
 ## Running the Application
  
-Once the modules are integrated:
- 
 ```bash
 python3 main.py
 ```
+
+This opens the desktop sign-in screen. Create an account, then sign in. To exchange messages in this local demo, create a separate account for each user on the same device. Messages are encrypted for the recipient and signed by the sender. User credentials are stored in `users.json`; encrypted private keys, public keys and message files are stored in the ignored `app_data/` directory. This is a local demonstration and does not send messages across devices or provide a network server.
  
 ## Running Tests
  
