@@ -1,2 +1,2 @@
-pycryptodome>=3.19.0
+pycryptodome>=4.0.0
 PySide6
