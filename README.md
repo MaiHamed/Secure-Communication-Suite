@@ -76,11 +76,35 @@ python3 -m pip install -r requirements.txt
  
 ## Running the Application
  
-Once the modules are integrated:
- 
 ```bash
 python3 main.py
 ```
+
+This opens the desktop sign-in screen. Create an account, then sign in. The GUI mailbox demo stores messages locally; use the TLS terminal relay below to exchange messages across client machines. Messages are encrypted for the recipient and signed by the sender. User credentials are stored in `users.json`; encrypted private keys, public keys and relay identity data are stored in the ignored `app_data/` directory.
+
+### TLS terminal client and relay
+
+The terminal demo uses the same local cryptography without importing PySide6. Install PyCryptodome if it is not installed:
+
+```bash
+python3 -m pip install pycryptodome
+```
+
+For local testing, make a self-signed certificate with a localhost IP subject name:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.crt -days 365 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+```
+
+Start the TLS relay in one terminal:
+
+```bash
+python3 main.py server --cert server.crt --key server.key
+```
+
+In two more terminals, run `python3 main.py client --ca server.crt`. Create a distinct account in each client, then use `/send USER message`, `/inbox`, `/users`, and `/quit`. For another machine, bind the server to a reachable interface with `--host 0.0.0.0`; connect with `--host SERVER_NAME` and trust the certificate or CA using `--ca`. The certificate must be valid for that server name. The relay uses TLS 1.2 or newer; clients verify the server certificate, and relay accounts authenticate with RSA challenge signatures. Message bodies are also encrypted end to end with AES-EAX and RSA-wrapped keys, and verified with RSA-PSS signatures. Queued messages are held in memory and are lost when the relay stops. This is a course demonstration, not a production service.
+
+The main project report, which covers all four phases, is [`docs/PROJECT_REPORT.md`](docs/PROJECT_REPORT.md), also available as Word and PDF in `docs/`. Project planning and design documents are in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md), [`docs/SRS.md`](docs/SRS.md), and [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md). Test coverage and results are in [`docs/TESTING.md`](docs/TESTING.md).
  
 ## Running Tests
  
@@ -164,4 +188,3 @@ Developed by a team of students as part of the CSE461 Cryptography and Security 
 - **Course:** CSE461 – Cryptography and Security
 - **University:** Ain Shams University
 - **Project:** Secure Communication Suite: A Cryptography Application in Python
- 

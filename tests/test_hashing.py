@@ -1,3 +1,4 @@
+import unittest
 
 from src.crypto.hashing import (
     calculate_hash,
@@ -5,46 +6,80 @@ from src.crypto.hashing import (
 )
 
 
-print("===== HASHING MODULE TESTS =====")
+class TestHashing(unittest.TestCase):
 
-# 1. Hash a message
-message = "Hello! This is a test message."
+    def test_hash_generation(self):
+        result = calculate_hash("Hello World")
+        self.assertEqual(len(result), 64)
 
-message_hash = calculate_hash(message)
+    def test_known_sha256_hash(self):
+        # Known SHA-256 digest of "abc"
+        expected = (
+            "ba7816bf8f01cfea414140de5dae2223"
+            "b00361a396177a9cb410ff61f20015ad"
+        )
 
-print("\n1. SHA-256 hash generation: SUCCESS")
-print("Hash:", message_hash)
+        self.assertEqual(calculate_hash("abc"), expected)
 
-# 2. Check hash length
-print(
-    "2. Hash length:",
-    "SUCCESS" if len(message_hash) == 64 else "FAILED"
-)
+    def test_empty_message(self):
+        result = calculate_hash("")
+        self.assertEqual(len(result), 64)
 
-# 3. Check consistency
-second_hash = calculate_hash(message)
+    def test_bytes_input(self):
+        self.assertEqual(
+            calculate_hash(b"abc"),
+            calculate_hash("abc")
+        )
 
-print(
-    "3. Consistent hashing:",
-    "SUCCESS" if message_hash == second_hash else "FAILED"
-)
+    def test_unicode_message(self):
+        message = "مرحبا! 🔐"
+        result = calculate_hash(message)
 
-# 4. Verify original message
-valid = verify_integrity(message, message_hash)
+        self.assertEqual(len(result), 64)
 
-print(
-    "4. Original message integrity:",
-    "SUCCESS" if valid else "FAILED"
-)
+    def test_large_message(self):
+        message = "A" * 10_000_000
+        result = calculate_hash(message)
 
-# 5. Detect modified message
-modified_message = "This message has been modified."
+        self.assertEqual(len(result), 64)
 
-invalid = verify_integrity(modified_message, message_hash)
+    def test_consistent_hashing(self):
+        message = "Hello"
 
-print(
-    "5. Modified message detection:",
-    "SUCCESS" if not invalid else "FAILED"
-)
+        self.assertEqual(
+            calculate_hash(message),
+            calculate_hash(message)
+        )
 
-print("\n===== HASHING TESTS COMPLETED =====")
+    def test_different_messages(self):
+        self.assertNotEqual(
+            calculate_hash("Hello"),
+            calculate_hash("Hello!")
+        )
+
+    def test_valid_integrity(self):
+        message = "Original message"
+        original_hash = calculate_hash(message)
+
+        self.assertTrue(
+            verify_integrity(message, original_hash)
+        )
+
+    def test_modified_message(self):
+        original_hash = calculate_hash("Original message")
+
+        self.assertFalse(
+            verify_integrity("Modified message", original_hash)
+        )
+
+    def test_invalid_message_type(self):
+        with self.assertRaises(TypeError):
+            calculate_hash(12345)
+
+    def test_invalid_hash_type(self):
+        with self.assertRaises(TypeError):
+            verify_integrity("Hello", 12345)
+
+
+if __name__ == "__main__":
+    unittest.main()
