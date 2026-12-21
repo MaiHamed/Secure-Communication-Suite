@@ -1,4 +1,3 @@
-pycryptodome>=3.19.0
-PySide6
+pycryptodome>=4.0.0
 Flask
 requests
